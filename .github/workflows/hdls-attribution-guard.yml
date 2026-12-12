@@ -1,5 +1,5 @@
 # HDLS Attribution Guard — canonical contract v2.0
-# Source of truth: knowledge-vault/_meta/lattice/hdls-attribution-guard.yml
+# Source of truth: the canonical contract file, kept outside this repo.
 # Every dlorp repo copy MUST be byte-identical to this file. Divergence is
 # contract_propagation_gap and is caught by lattice-audit.py.
 # Version history:
