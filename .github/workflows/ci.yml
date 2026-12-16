@@ -20,6 +20,10 @@ jobs:
       - name: Check commit attribution
         env:
           AGENT_DENYLIST: ${{ secrets.AGENT_DENYLIST }}
+          BASE_REF: ${{ github.base_ref }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           echo "=== HDLS Attribution Check ==="
           BLOCKED=0
@@ -29,8 +33,28 @@ jobs:
             "agent workflow" "llm agent" "claude code" "ai-generated" "ai assisted"
           )
 
-          BASE_SHA=$(git merge-base origin/${{ github.base_ref }} HEAD 2>/dev/null || git rev-parse origin/${{ github.base_ref }})
-          for sha in $(git rev-list "$BASE_SHA"..HEAD); do
+          # Never pass a commit that was not scanned: scan a provable range or fail.
+          # pull_request: from the merge base with the target branch.
+          # push: before..HEAD (rev-list includes merge second parents). A push to
+          # another branch with no usable before scans from its merge base with
+          # the default branch. Anything else (branch creation with an all-zero
+          # before, or a force-push whose before is gone) fails for manual review.
+          ZERO=0000000000000000000000000000000000000000
+          if [ -n "$BASE_REF" ]; then
+            BASE_SHA=$(git merge-base "origin/$BASE_REF" HEAD 2>/dev/null || git rev-parse "origin/$BASE_REF")
+            RANGE="$BASE_SHA..HEAD"
+          elif [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "$ZERO" ] \
+              && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            RANGE="$PUSH_BEFORE..HEAD"
+          elif [ -n "$REF_NAME" ] && [ -n "$DEFAULT_BRANCH" ] && [ "$REF_NAME" != "$DEFAULT_BRANCH" ] \
+              && git rev-parse -q --verify "origin/$DEFAULT_BRANCH" >/dev/null; then
+            RANGE="$(git merge-base "origin/$DEFAULT_BRANCH" HEAD)..HEAD"
+          else
+            echo "::error::push before ($PUSH_BEFORE) not in history; force-push or branch creation needs manual review"
+            exit 1
+          fi
+          echo "Scanning commits: $RANGE"
+          for sha in $(git rev-list "$RANGE"); do
             MSG=$(git log --format='%B' -1 "$sha")
             AUTHOR=$(git log --format='%an <%ae>' -1 "$sha")
 
